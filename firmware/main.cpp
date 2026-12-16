@@ -1,8 +1,8 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 
-const char* ssid = "你的WiFi名稱";
-const char* password = "你的WiFi密碼";
+const char* ssid = "YOUR_WIFI_SSID";
+const char* password = "YOUR_WIFI_PASSWORD";
 
 const char* mqtt_server = "broker.emqx.io";
 const char* mqtt_topic = "t12/elderly_care/room01";
