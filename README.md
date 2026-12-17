@@ -15,10 +15,10 @@
 
 ## 韌體
 
-- 位置：`firmware/main.cpp`，需安裝 PubSubClient 函式庫
+- 位置：`firmware/main.cpp`，需安裝 PubSubClient 與 WiFiManager（作者 tzapu，三層配網用）函式庫
 - 接線：PIR 訊號接 GPIO 27，蜂鳴器接 GPIO 26；18650 電池經 100k:100k 分壓接 GPIO 34（ADC1）
 - 電池偵測：每 2 秒取 16 次 ADC 平均換算電壓與電量（3.30–4.20V 對應 0–100%）；`CALIB_FACTOR` 預設 2.00，可用三用電表微調
-- Wi-Fi 僅支援 2.4GHz，帳號密碼在檔案開頭的 `ssid` / `password` 修改
+- Wi-Fi 僅支援 2.4GHz，走三層配網（記憶上次網路 → 預設清單 → 熱點 `T12-Setup` 繁中配網頁），免改程式換 Wi-Fi，見下節
 - 上傳間隔每 2 秒；暖機 30 秒，30 秒無移動即警示（測試用數值）
 
 ## MQTT
@@ -27,6 +27,19 @@
 - Broker：`wss://broker.emqx.io:8084/mqtt`
 - 訊息格式：`{"idle": 秒數, "status": "WARMUP" | "NORMAL" | "ALERT", "battery": 電量百分比, "voltage": 電壓}`
 - 韌體每 2 秒上傳 `battery`（%）與 `voltage`（V）；儀表板電量 ≤ 20% 時以紅字提醒
+
+## Wi-Fi 三層配網（免改程式換 Wi-Fi）
+
+韌體（`firmware/main.cpp`）已套三層配網，換 Wi-Fi 不用改程式重燒：
+
+1. **記憶上次網路**：Preferences 記住上次成功連上的 Wi-Fi，開機先試連 10 秒。
+2. **預設清單**：`DEFAULT_WIFI_LIST` 逐組試連（公開版只有 placeholder `YOUR_WIFI_SSID`／`YOUR_WIFI_PASSWORD`，會自動跳過；自己燒錄版可填常用熱點，但真密碼切勿推上公開 repo）。
+3. **配網熱點**：都連不上時裝置開熱點 `T12-Setup`（密碼 `12345678`），手機連上後開 `192.168.4.1` 選網路輸密碼，成功後存入 Preferences。配網頁為繁體中文介面（WiFiManager 內建語言無中文，故以 `setTitle`＋`setCustomHeadElement` 注入 JS 翻譯按鈕／標籤／placeholder，只注入 script 不注入 style 以免覆蓋原 CSS；裝置資訊頁少數技術名詞保留英文）。
+
+- **遠端切換**：裝置已連網時，儀表板「Wi-Fi 設定」區塊經 MQTT 指令 topic `t12/elderly_care/room01/cmd` 送 `CMD_SCAN_WIFI`（裝置以 `WIFI_LIST:` 清單回狀態 topic `t12/elderly_care/room01`）與 `CMD_SET_WIFI:<ssid>|<password>`（試連 15 秒，成功寫入 Preferences 並回 `WIFI_SWITCH_OK:<ssid>`，失敗自動退回原 Wi-Fi 並回 `WIFI_SWITCH_FAIL`）。既有狀態 topic 與 payload 格式不變。
+- **重置配網**：長按 BOOT 鍵（GPIO0）3 秒清除配網紀錄並重啟，重新進入配網。
+- **需安裝函式庫**：Arduino Library Manager 安裝 **WiFiManager**（作者 tzapu）與 **PubSubClient**；`WiFi.h`、`Preferences.h` 為 ESP32 核心內建。
+- **注意**：配網熱點開啟期間（最長 180 秒）主迴圈暫停；遠端切換的密碼經公開 MQTT broker 傳輸，展示／家用可接受，客戶正式部署建議改私有 broker。儀表板 `index.html` 含「Wi-Fi 設定」區塊。
 
 ## 狀態說明
 

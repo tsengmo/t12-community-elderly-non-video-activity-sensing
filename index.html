@@ -226,6 +226,20 @@ body{max-width:none!important;width:100%;overflow-x:clip;font-size:clamp(16.5px,
     <div style="font-size:12px; color:#999; margin-top:12px;">（超過 30 秒無活動將觸發關懷警示）</div>
   </div>
 
+
+  <div class="card" id="wifiSettingsCard">
+    <h2>Wi-Fi 設定（裝置遠端切換）</h2>
+    <p class="note">T12 感測裝置已連網時，可在此經 MQTT（指令 topic <code>t12/elderly_care/room01/cmd</code>）遠端掃描裝置周遭 Wi-Fi 並切換；切換失敗裝置會自動退回原 Wi-Fi，不會失聯。未連上裝置時，掃描僅顯示模擬示範清單。</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0">
+      <button type="button" id="wifiScanBtn">掃描周遭 Wi-Fi</button>
+      <select id="wifiSelect" aria-label="選擇 Wi-Fi" style="flex:1 1 180px;min-height:40px"><option value="">（先按掃描）</option></select>
+      <input type="password" id="wifiPass" placeholder="Wi-Fi 密碼" autocomplete="off" style="flex:1 1 160px;min-height:40px">
+      <button type="button" id="wifiApplyBtn">套用切換</button>
+    </div>
+    <p class="note" id="wifiResult">掃描結果經狀態 topic <code>t12/elderly_care/room01</code> 回傳（<code>WIFI_LIST:</code> 清單）；切換結果回 <code>WIFI_SWITCH_OK:</code>／<code>WIFI_SWITCH_FAIL</code>。</p>
+    <p class="note">裝置連不上任何 Wi-Fi 時會自己開配網熱點 <code>T12-Setup</code>（密碼 12345678），手機連上後開 192.168.4.1 以繁體中文介面配網；長按裝置 BOOT 鍵 3 秒可清除配網紀錄。</p>
+    <p class="note">注意：密碼經公開 MQTT broker 傳輸，展示／家用可接受；客戶正式部署建議改私有 broker。</p>
+  </div>
   </main>
 <script>
     const TOPIC = "t12/elderly_care/room01"; // 需與 ESP32 的 mqtt_topic 一致
@@ -237,6 +251,7 @@ body{max-width:none!important;width:100%;overflow-x:clip;font-size:clamp(16.5px,
     });
 
     client.on("message", (topic, message) => {
+      if (message.toString().indexOf("WIFI_") === 0) return; // Wi-Fi 設定回覆，非感測數據
       const data = JSON.parse(message.toString());
       const box = document.getElementById("statusBox");
       const batEl = document.getElementById("batPct");
@@ -262,5 +277,91 @@ body{max-width:none!important;width:100%;overflow-x:clip;font-size:clamp(16.5px,
       }
     });
   </script>
+<script>
+(function(){
+  "use strict";
+  var WIFI_CMD_TOPIC = "t12/elderly_care/room01/cmd";
+  var WIFI_STATUS_TOPIC = "t12/elderly_care/room01";
+  var scanBtn = document.getElementById("wifiScanBtn");
+  var applyBtn = document.getElementById("wifiApplyBtn");
+  var sel = document.getElementById("wifiSelect");
+  var passEl = document.getElementById("wifiPass");
+  var resultEl = document.getElementById("wifiResult");
+  if (!scanBtn || !applyBtn || !sel || !passEl || !resultEl) return;
+  var client = null, scanTimer = null, switchTimer = null;
+  function wifiMsg(text){ resultEl.textContent = text; }
+  function fillWifiList(ssids){
+    sel.innerHTML = "";
+    if (!ssids.length){
+      var empty = document.createElement("option");
+      empty.value = ""; empty.textContent = "（掃不到網路）";
+      sel.appendChild(empty);
+      return;
+    }
+    ssids.forEach(function(ssid){
+      var opt = document.createElement("option");
+      opt.value = ssid; opt.textContent = ssid;
+      sel.appendChild(opt);
+    });
+  }
+  function demoList(){
+    fillWifiList(["HomeWiFi-2.4G", "手機熱點範例", "Neighbor_5G"]);
+    wifiMsg("模擬示範清單（尚未連上裝置）；裝置上線後，掃描的是裝置周遭的真實網路。");
+  }
+  if (typeof mqtt !== "undefined"){
+    try {
+      client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+        clientId: "wifi-settings-" + Math.random().toString(16).slice(2, 10),
+        connectTimeout: 8000, reconnectPeriod: 5000
+      });
+      client.on("connect", function(){ client.subscribe(WIFI_STATUS_TOPIC); });
+      client.on("message", function(topic, payload){
+        var text = payload.toString();
+        if (text.indexOf("WIFI_LIST:") === 0){
+          if (scanTimer){ clearTimeout(scanTimer); scanTimer = null; }
+          var ssids = text.split("\n").slice(1).filter(function(x){ return x.length > 0; });
+          fillWifiList(ssids);
+          wifiMsg("掃描完成，共 " + ssids.length + " 個網路，選一個輸入密碼後按「套用切換」。");
+          scanBtn.disabled = false;
+        } else if (text.indexOf("WIFI_SWITCH_OK:") === 0){
+          if (switchTimer){ clearTimeout(switchTimer); switchTimer = null; }
+          applyBtn.disabled = false; passEl.value = "";
+          wifiMsg("切換成功，裝置已連上「" + text.slice(15) + "」並記住，下次開機自動連。");
+        } else if (text === "WIFI_SWITCH_FAIL"){
+          if (switchTimer){ clearTimeout(switchTimer); switchTimer = null; }
+          applyBtn.disabled = false; passEl.value = "";
+          wifiMsg("切換失敗（密碼錯誤或訊號太弱），裝置已自動退回原 Wi-Fi。");
+        }
+      });
+    } catch(e){ client = null; }
+  }
+  scanBtn.addEventListener("click", function(){
+    if (!client || !client.connected){ demoList(); return; }
+    scanBtn.disabled = true;
+    wifiMsg("已送出掃描指令，等裝置回傳清單…");
+    client.publish(WIFI_CMD_TOPIC, "CMD_SCAN_WIFI");
+    scanTimer = setTimeout(function(){
+      scanTimer = null; scanBtn.disabled = false;
+      wifiMsg("掃描逾時：裝置可能離線或韌體還是舊版（需燒錄三層配網版）。以下為模擬示範清單。");
+      fillWifiList(["HomeWiFi-2.4G", "手機熱點範例", "Neighbor_5G"]);
+    }, 15000);
+  });
+  applyBtn.addEventListener("click", function(){
+    var ssid = sel.value;
+    if (!ssid){ wifiMsg("先掃描並選擇一個 Wi-Fi。"); return; }
+    if (!client || !client.connected){
+      wifiMsg("尚未連上裝置，僅示範介面，未送出；裝置上線後才會真的切換 Wi-Fi。");
+      return;
+    }
+    applyBtn.disabled = true;
+    wifiMsg("已送出切換指令，裝置試連「" + ssid + "」中（約 15–30 秒，期間數據會中斷）…");
+    client.publish(WIFI_CMD_TOPIC, "CMD_SET_WIFI:" + ssid + "|" + passEl.value);
+    switchTimer = setTimeout(function(){
+      switchTimer = null; applyBtn.disabled = false;
+      wifiMsg("等不到切換結果：裝置可能還在退回原 Wi-Fi，或新網路連不上 MQTT；稍等看數據是否恢復。");
+    }, 45000);
+  });
+})();
+</script>
 </body>
 </html>
