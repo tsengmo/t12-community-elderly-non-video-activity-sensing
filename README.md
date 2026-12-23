@@ -54,3 +54,8 @@
 ## 隱私
 
 本系統無鏡頭、無錄音，僅記錄活動狀態，不涉及影像或聲音資料。
+
+## 展示與下載
+
+- 線上展示（GitHub Pages）：https://tsengmo.github.io/t12-community-elderly-non-video-activity-sensing/
+- 下載最新版（APK／EXE）：https://github.com/tsengmo/t12-community-elderly-non-video-activity-sensing/releases/latest
