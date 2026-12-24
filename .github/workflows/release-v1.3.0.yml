@@ -184,7 +184,7 @@ jobs:
           }
           EOF
           cd electron-app
-          npm install --no-audit --no-fund electron@latest electron-builder@latest
+          npm install -D --no-audit --no-fund electron@latest electron-builder@latest
           npx electron-builder --win portable --x64 --publish never
           ls -lh dist/*.exe; sha256sum dist/*.exe
       - uses: actions/upload-artifact@v4
